@@ -154,3 +154,24 @@ def test_shape_value_is_zero_for_flat_blocks():
     assert abs(shape_value(m, block(m, date(2027, 1, 1), date(2027, 3, 31), 3, "sell", "Peak"))) < 1e-6
     p = weekly(m, date(2027, 1, 1), date(2027, 1, 31), 1, grid_from_hours(range(18, 22), range(5)), "buy")
     assert shape_value(m, p) != 0
+
+
+def test_unpublished_spot_day_treated_as_excluded():
+    """Jour jamais publié par ENTSO-E (omis par le chargement) : ni origine, ni cible, ni saisonnalité ;
+    les jours de changement d'heure (23 h, 25 h) restent, eux, des jours complets."""
+    base = market()
+    full = base.spot(*history_bounds(base, date(2019, 1, 1)))
+    gap = full[full.index.tz_convert(TZ).date != date(2025, 11, 21)]
+    m = replace(base, spot_loader=lambda d0, d1: gap[(gap.index.tz_convert(TZ).date >= d0)
+                                                      & (gap.index.tz_convert(TZ).date <= d1)])
+    _, mod = _model(m, excluded=())
+    e = mod.errors
+    assert not (e["target month"] == "2025-11").any()
+    origins = pd.to_datetime(e["origin"]).dt.date
+    assert not ((origins >= date(2025, 11, 21)) & (origins <= date(2025, 12, 20))).any()
+    _, mod_full = _model(excluded=())
+    t = set(mod_full.errors["target month"])
+    assert {"2025-11", "2025-03", "2025-10"} <= t                 # mois des changements d'heure : complets
+    with pytest.raises(ValueError, match="incohérent"):
+        dup = pd.concat([full, full.iloc[:1]]).sort_index()
+        build_model(base, dup, 30, (), 7, 12)

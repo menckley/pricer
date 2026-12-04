@@ -70,6 +70,8 @@ def backtest(mkt: Market) -> pd.DataFrame:
         c = mkt.load_other_curve(d)
         hp = c[c.index.tz_convert(mkt.tz).date == nxt]
         sp = spot[spot_day == nxt]
+        if len(hp) >= 23 and len(sp) < len(hp):
+            continue                                 # spot du jour jamais publié par ENTSO-E : pas de comparaison
         if len(hp) != len(sp) or len(hp) < 23:
             raise ValueError(f"heures incohérentes le {nxt} : HPFC {len(hp)}, spot {len(sp)}")
         row = {"livraison": nxt, "HPFC base": hp.mean(), "spot base": sp.mean()}

@@ -151,3 +151,22 @@ def test_liquidity_premium_only_above_threshold():
     assert small.lines.loc["+ Liquidity premium", "€"] == 0
     assert abs(big.lines.loc["+ Liquidity premium", "€/MWh"] - 0.01 * (25 - 5)) < 1e-9
     assert big.price > small.price
+
+
+def test_unpublished_spot_day_is_left_out():
+    """Jour jamais publié par ENTSO-E (cas réel : 21/11/2026), omis par le chargement : le mois historique
+    incomplet est écarté du risque résiduel, sans interpolation, et le pricing reste possible."""
+    from dataclasses import replace
+
+    from tests.helpers import TZ
+    m, s = market(), settings()
+    full = m.spot(*history_bounds(m, s.history_start))
+    gap = full[full.index.tz_convert(TZ).date != date(2025, 1, 21)]
+    p = weekly(m, date(2027, 1, 1), date(2027, 3, 31), 5, grid_from_hours(range(6, 22), range(5)), "sell")
+    r = residual_risk(m, hedge(m, p), gap)
+    assert "2025-01" not in set(r.samples["historical month"])
+    assert "2025-01" in set(residual_risk(m, hedge(m, p), full).samples["historical month"])
+    m_gap = replace(m, spot_loader=lambda d0, d1: gap[(gap.index.tz_convert(TZ).date >= d0)
+                                                      & (gap.index.tz_convert(TZ).date <= d1)])
+    q = _quote(m_gap, p, s)
+    assert q.price > 0

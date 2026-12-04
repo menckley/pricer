@@ -60,8 +60,15 @@ def residual_risk(mkt: Market, h: Hedge, spot: pd.Series, confidence: float = 0.
     s_loc = spot.index.tz_convert(mkt.tz)
     s = pd.DataFrame({"price": spot.to_numpy(float), "ym": s_loc.strftime("%Y-%m"), "m": s_loc.month,
                       "cell": _cell(spot.index, mkt.tz), "peak": mkt.peak_mask(spot.index)}, index=spot.index)
+    # Mois historiques incomplets (jour jamais publié par ENTSO-E, omis au chargement) : écartés, comme dans la
+    # calibration de power-hpfc. Les mois partiels aux bords de l'historique demandé restent comptés.
+    day = pd.Series(s_loc.normalize().tz_localize(None), index=spot.index)
+    span = pd.date_range(day.min(), day.max(), freq="D")
+    seen = day.groupby(s["ym"].to_numpy()).nunique()
+    want = pd.Series(span.strftime("%Y-%m")).value_counts()
+    incomplete = set(seen.index[seen.to_numpy() < want.reindex(seen.index).to_numpy()])
     hist = {ym: (g["cell"].to_numpy(), g["peak"].to_numpy(), g["price"].to_numpy())
-            for ym, g in s.groupby("ym", sort=True)}
+            for ym, g in s.groupby("ym", sort=True) if ym not in incomplete}
 
     resid = h.residual[h.residual != 0]
     if resid.empty:
