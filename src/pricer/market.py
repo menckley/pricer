@@ -5,6 +5,7 @@ Rien n'est approché : une donnée absente ou incohérente arrête le calcul.
 """
 from __future__ import annotations
 
+import inspect
 import platform
 import subprocess
 from collections.abc import Callable
@@ -181,6 +182,8 @@ class Market:
         return self.history_loader()
 
     def spot(self, start: date, end: date) -> pd.Series:
+        """Spot day-ahead horaire réalisé sur [start, end] (jours locaux). Les heures des jours jamais publiés
+        par ENTSO-E peuvent manquer (jamais interpolées) : chaque utilisateur doit le tolérer."""
         if self.spot_loader is None:
             raise LookupError("aucune source de spot historique pour ce marché")
         return self.spot_loader(start, end)
@@ -221,8 +224,13 @@ class Market:
         settle = archive.load_settlements(market, session=d, root=data)
         meta = {**meta, "_sync_commits": behind, "_available": [str(x) for x in available]}
 
+        # Jours jamais publiés par ENTSO-E (ex. 21/11/2026) : leurs heures sont omises, jamais interpolées,
+        # dans la limite de power-hpfc (MAX_UNPUBLISHED_DAYS par mois). power-hpfc trop ancien : lecture stricte.
+        gap_kw = ({"max_gap_days": archive.MAX_UNPUBLISHED_DAYS}
+                  if "max_gap_days" in inspect.signature(archive.load_spot).parameters else {})
+
         def spot_loader(start: date, end: date) -> pd.Series:
-            return archive.load_spot(market, start, end, cfg.tz, hourly=True, root=data)
+            return archive.load_spot(market, start, end, cfg.tz, hourly=True, root=data, **gap_kw)
 
         def options_loader() -> pd.DataFrame:
             if not hasattr(archive, "load_options"):

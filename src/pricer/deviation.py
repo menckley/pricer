@@ -17,7 +17,8 @@ futur, assumé pour un proxy).
 
 Deal : pour chaque mois livré, σ_mois = |valeur Peak à la HPFC| × RMSE_Peak(k) + |valeur Offpeak| × RMSE_Offpeak(k)
 (somme, sans diversification entre blocs) ; σ = somme des σ_mois (mois parfaitement corrélés) ; prime = z × σ.
-Les périodes exclues (crise 2021-2023 par défaut) ne servent ni d'origine, ni de cible, ni à la saisonnalité.
+Les périodes exclues (crise 2021-2023 par défaut) ne servent ni d'origine, ni de cible, ni à la saisonnalité ; les
+jours incomplets du spot (jamais publiés par ENTSO-E) sont traités de la même façon.
 
 À remplacer, horizon par horizon, par la mesure exacte (HPFC archivées face au day-ahead réalisé, calculée chaque
 jour par power-hpfc dans data/accuracy/) quand l'archive des courbes sera assez longue.
@@ -100,10 +101,14 @@ def build_model(mkt: Market, spot: pd.Series, lookback: int, excluded, day_windo
         sums[b] = g.sum().reindex(days, fill_value=0.0).to_numpy()
         cnts[b] = g.count().reindex(days, fill_value=0).to_numpy().astype(float)
     total = cnts["Peak"] + cnts["Offpeak"]
-    if (total < 23).any():
-        bad = days[total < 23][0].date()
-        raise ValueError(f"spot historique incomplet le {bad} : prime de déviation impossible")
-    excl = _excluded_mask(days, excluded)
+    nxt = (days + pd.Timedelta(days=1)).tz_localize(mkt.tz)                # heures du jour local : 23, 24 ou 25
+    expected = np.round((nxt - days.tz_localize(mkt.tz)).total_seconds() / 3600).to_numpy()
+    if (total > expected).any():
+        bad = days[total > expected][0].date()
+        raise ValueError(f"spot historique incohérent le {bad} : prime de déviation impossible")
+    # Jour incomplet (jour jamais publié par ENTSO-E, omis par le chargement) : traité comme une période
+    # exclue (ni origine, ni cible, ni saisonnalité), jamais interpolé.
+    excl = _excluded_mask(days, excluded) | (total < expected)
     ym = days.year * 12 + days.month - 1                          # identifiant de mois
     cal = days.month.to_numpy()
 
