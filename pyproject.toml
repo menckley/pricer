@@ -21,7 +21,7 @@ authors = [{name = "Clément Corve"}]
 # Bornes hautes = prochaine version majeure : les résultats de pricing dépendent de numpy/pandas.
 dependencies = [
     "numpy>=2.4.6,<3",
-    "pandas>=3.1.1,<4",
+    "pandas>=3.1.2,<4",
     "pyarrow>=26.0.1,<27",
     "requests>=2.34.2,<3",
     "pyyaml>=6.0.4,<7",
