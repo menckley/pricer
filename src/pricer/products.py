@@ -197,6 +197,10 @@ def read_profile_csv(path) -> pd.Series:
     df = pd.read_csv(path)
     if list(df.columns) != ["horodatage", "mw"]:
         raise ValueError("colonnes attendues : horodatage, mw")
+    # utc=True lirait en silence un horodatage sans fuseau comme de l'UTC : une heure locale serait décalée
+    for v in df["horodatage"]:
+        if pd.isna(v) or pd.Timestamp(v).tzinfo is None:
+            raise ValueError(f"horodatage sans fuseau ou vide : {v!r} ; format attendu : 2027-01-01T00:00:00+01:00")
     idx = pd.DatetimeIndex(pd.to_datetime(df["horodatage"], utc=True))
     return pd.Series(df["mw"].astype(float).to_numpy(), index=idx)
 
