@@ -15,6 +15,9 @@ conversion fin→phys et financement ne sont pas rejoués. L'écart de coût ré
 la VaR / CVaR empirique de la perte, et une marge proportionnelle à la CVaR consommée (RAROC). Rien n'est utilisé
 par `quote` : ces mesures servent à choisir et calibrer, pas à modifier un prix.
 
+Les contrats indexés (« EPEX spot ± spread ») sont écartés : le client paie l'index réalisé, le prix offert n'est
+qu'une estimation.
+
 Garde-fous : seuls les pricings livrés comptent ; les pricings de test sont exclus par un marqueur de libellé
 (`TEST_PATTERN`, modifiable) ou par identifiant ; un groupe de moins de `MIN_PRICINGS` pricings n'est pas
 concluant (`reliable` = False).
@@ -60,13 +63,14 @@ def _peak(index: pd.DatetimeIndex, tz: str = TZ) -> np.ndarray:
 
 
 def profile_from_spec(spec: dict | None, tz: str = TZ) -> pd.Series:
-    """Position horaire q (MW, négative en vente) d'un produit « block » ou « weekly » depuis sa définition."""
+    """Position horaire q (MW, négative en vente) d'un produit « block » ou « weekly » depuis sa définition.
+    Un produit « eex » se reconstruit comme un bloc, ses dates de livraison étant à fournir (`start`, `end`)."""
     kind = (spec or {}).get("type")
-    if kind not in ("block", "weekly"):
+    if kind not in ("block", "weekly", "eex"):
         raise UnsupportedPricing(f"profil non reconstructible depuis le journal (type {kind!r})")
     idx = _hours(date.fromisoformat(spec["start"]), date.fromisoformat(spec["end"]), tz)
     sign = -1.0 if spec["side"] == "sell" else 1.0
-    if kind == "block":
+    if kind in ("block", "eex"):
         masks = {"Base": np.ones(len(idx), bool), "Peak": _peak(idx, tz), "Offpeak": ~_peak(idx, tz)}
         if spec["profile"] not in masks:
             raise UnsupportedPricing(f"profil inconnu {spec['profile']!r}")
@@ -102,7 +106,14 @@ def hedge_cash(hedge: list[dict], q: pd.Series, tz: str = TZ) -> pd.DataFrame:
 
 def replay(record: dict, spot: pd.Series, tz: str = TZ) -> dict:
     """P&L brut d'un pricing archivé (dict du fichier JSON) rejoué sur le spot réalisé (série horaire UTC)."""
-    q = profile_from_spec(record["product"].get("spec"), tz)
+    if record.get("indexation"):
+        # le client paie l'index réalisé ± spread : `offer_price` n'est qu'une estimation, pas un prix fixe
+        raise UnsupportedPricing("contrat indexé")
+    prod = record["product"]
+    spec = prod.get("spec")
+    if (spec or {}).get("type") == "eex":    # dates de livraison hors de la définition : portées par le produit
+        spec = {**spec, "start": prod["delivery_start"], "end": prod["delivery_end"]}
+    q = profile_from_spec(spec, tz)
     missing = q.index.difference(spot.index)
     if len(missing) or spot.reindex(q.index).isna().any():
         raise LookupError(f"spot réalisé incomplet : {len(missing)} heures livrées absentes")
