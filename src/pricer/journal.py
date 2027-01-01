@@ -32,6 +32,7 @@ from pricer.quote import Quote
 API = "https://api.github.com"
 JOURNAL = "pricings/journal.csv"
 REPO_ENV = "PRICER_JOURNAL_REPO"        # dépôt PRIVÉ « propriétaire/nom » du journal (jamais le dépôt de code)
+CODE_REPO = "menckley/pricer"           # dépôt de code, public : refusé comme cible du journal
 ATTEMPTS = 5                            # tentatives de mise à jour de la branche (conflit = 422)
 BACKOFF_S = 0.5                         # attente avant la 2e tentative, doublée à chaque fois
 COLUMNS = ["id", "priced_at_utc", "label", "product", "side", "settlement", "delivery_start", "delivery_end",
@@ -234,10 +235,15 @@ class GitHubArchive:
 
 
 def journal_repo(repo: str | None = None) -> str:
-    """Dépôt cible du journal : argument, sinon variable d'environnement PRICER_JOURNAL_REPO ; aucun défaut."""
+    """Dépôt cible du journal : argument, sinon variable d'environnement PRICER_JOURNAL_REPO ; aucun défaut.
+
+    Le dépôt de code est refusé (ValueError), quelle que soit la casse : le journal y serait public."""
     repo = (repo or os.environ.get(REPO_ENV) or "").strip()
     if repo.count("/") != 1 or not all(repo.split("/")):
         raise ValueError(f"dépôt du journal non configuré : renseigner {REPO_ENV} (« propriétaire/nom », dépôt privé)")
+    if repo.lower() == CODE_REPO:
+        raise ValueError(f"dépôt du journal refusé : {repo} est le dépôt de code, public ; renseigner {REPO_ENV} "
+                         "avec un dépôt privé dédié")
     return repo
 
 

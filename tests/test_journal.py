@@ -174,6 +174,28 @@ def test_archive_sans_depot_configure_ne_pousse_rien(monkeypatch):
         archive_to_github(m, q, "Client", None, "tok", http=FakeGitHub())
 
 
+@pytest.mark.parametrize("depot", ["menckley/pricer", "Menckley/Pricer", "MENCKLEY/PRICER", " menckley/pricer\n"])
+@pytest.mark.parametrize("source", ["argument", "environnement"])
+def test_depot_de_code_refuse(monkeypatch, depot, source):
+    monkeypatch.setenv(REPO_ENV, depot if source == "environnement" else "o/prive")
+    with pytest.raises(ValueError, match="dépôt de code"):
+        journal_repo(depot if source == "argument" else None)
+
+
+def test_depot_de_code_ne_recoit_aucune_ecriture():
+    m, q = _quote()
+    gh = FakeGitHub()
+    with pytest.raises(ValueError, match="dépôt de code"):
+        archive_to_github(m, q, "Client", "menckley/pricer", "tok", http=gh)
+    with pytest.raises(ValueError, match="dépôt de code"):
+        update_status("id", "perdu", "menckley/pricer", "tok", http=gh)
+    assert gh.head == "c0" and len(gh.blobs) == 1
+
+
+def test_depot_au_nom_voisin_accepte():
+    assert journal_repo("menckley/pricer-journal") == "menckley/pricer-journal"
+
+
 def test_ligne_v1_par_defaut_inchangee():
     m, q = _quote()
     _, row = pricing_files(m, q, "Client")
